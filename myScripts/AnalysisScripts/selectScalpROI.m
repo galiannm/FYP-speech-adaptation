@@ -16,6 +16,9 @@ function [roiIdx, scalpXY] = selectScalpROI(chanlocs, nChannels, centre, roiRadi
         % check that the formats are correct
         if isnumeric(theta) && isreal(theta) && isscalar(theta) && isfinite(theta) && ...
                 isnumeric(radius) && isreal(radius) && isscalar(radius) && isfinite(radius) && radius >= 0
+            theta = double(theta);
+            radius = double(radius);
+
             scalpXY(ch,:) = [-radius*sind(theta),radius*cosd(theta)]; % get the Cartesian coordinates
         end
     end
@@ -31,5 +34,5 @@ function [roiIdx, scalpXY] = selectScalpROI(chanlocs, nChannels, centre, roiRadi
     if any(~validCoordinates)
         warning('selectScalpROI:InvalidCoordinates', 'Excluded %d channels with missing scalp coordinates.',sum(~validCoordinates));
     end
-    
+
 end

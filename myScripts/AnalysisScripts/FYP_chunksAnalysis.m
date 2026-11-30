@@ -16,7 +16,7 @@ defaultChunkLength = 10; % Seconds
 
 % Match the original overview: divide each model's weights by their pooled SD.
 % This preserves polarity/shape but removes each model's overall amplitude scale.
-plotNormFlag = 1;
+plotNormFlag = 0;
 
 % Exploratory posterior circle, matching the full-trial analysis.
 posteriorRoiCentre = [0,-0.2];
@@ -25,13 +25,16 @@ close all
 cmaxPred = 0.1;
 
 superSub = true;
+combineConditions = true;
 
 % Path to saved results
 scriptFolder = fileparts(mfilename('fullpath'));
 addpath(scriptFolder); % Shared coordinate-based ROI selector
 
 if superSub 
-    resultsDir = fullfile(scriptFolder, 'resultsChunks', 'superSubject', 'wordOnset');
+    resultsDir = fullfile(scriptFolder, 'resultsChunks', 'superSubject', 'wordOnset', 'combinedConditions');
+elseif combineConditions
+    resultsDir = fullfile(scriptFolder, 'resultsChunks', 'wordOnset', 'combinedConditions');
 else
     resultsDir = fullfile(scriptFolder, 'resultsChunks', 'wordOnset');
 end
@@ -121,16 +124,16 @@ for iiDataset = 1:length(dataMainFolders)
         if ii == 1 && ~isempty(modelAll) && ~isempty(rAllElec)
             neural = struct('chanlocs',S.chanlocs);
 
-            overviewFig = figure('Name',sprintf( ...
-                'Original overview: %s, chunk %d', ...
-                dataMainFoldersLabels{iiDataset},ii), ...
-                'Units','normalized','Position',[0.05,0.08,0.90,0.80]);
+            % overviewFig = figure('Name',sprintf( ...
+            %     'Original overview: %s, chunk %d', ...
+            %     dataMainFoldersLabels{iiDataset},ii), ...
+            %     'Units','normalized','Position',[0.05,0.08,0.90,0.80]);
 
-            mTRF_plotForwardTRF(neural,modelAll,rAllElec);
+            % % mTRF_plotForwardTRF(neural,modelAll,rAllElec);
 
-            sgtitle(overviewFig,sprintf('%s — chunk %d (%d seconds)', ...
-                dataMainFoldersLabels{iiDataset},ii,defaultChunkLength), ...
-                'Interpreter','none');
+            % sgtitle(overviewFig,sprintf('%s — chunk %d (%d seconds)', ...
+            %     dataMainFoldersLabels{iiDataset},ii,defaultChunkLength), ...
+            %     'Interpreter','none');
         end
 
         if isempty(modelAll) || isempty(rAllElec)
@@ -170,8 +173,21 @@ for iiDataset = 1:length(dataMainFolders)
         end
 
         % Use the same coordinate-based circle for every dataset.
-        posteriorElectrodesIdx = selectScalpROI(S.chanlocs,size(w,2), posteriorRoiCentre,posteriorRoiRadius);
-        if ii == 1
+
+        hasLocations = isfield(S,'chanlocs') && isstruct(S.chanlocs) ...
+            && numel(S.chanlocs) == size(w,2) ...
+            && all(isfield(S.chanlocs,{'theta','radius'}));
+
+        posteriorElectrodesIdx = [];
+
+        if hasLocations
+            posteriorElectrodesIdx = selectScalpROI(S.chanlocs,size(w,2), ...
+                posteriorRoiCentre,posteriorRoiRadius);
+        elseif ii == 1
+            warning('%s: no matching electrode locations; skipping spatial analysis.', ...
+                dataMainFoldersLabels{iiDataset});
+        end
+        if ii == 1 && ~isempty(posteriorElectrodesIdx)
             fprintf('Posterior spatial ROI: %d electrodes\n',numel(posteriorElectrodesIdx));
             disp(string({S.chanlocs(posteriorElectrodesIdx).labels}));
         end
@@ -258,7 +274,7 @@ for iiDataset = 1:length(dataMainFolders)
 
         xlabel('Time (s)')
         ylabel('Mean signed posterior ROI TRF amplitude')
-        title('N400 window (300-500 ms) - Before temporal z-score')
+        title('N400 window (300-500 ms) - raw')
 
         subplot(1,2,2)
         hold on;
@@ -336,6 +352,7 @@ legend('show','Location','best')
 save(fullfile(resultsDir,'wordOnset_timeAnalysis_summary.mat'), ...
     'dataMainFolders','dataMainFoldersLabels', ...
     'n400Val','n400ValRaw', ...
+    'n400Peak','n400PeakRaw', ...
     'predcorr','pcorr_nonnorm','dataLen', ...
     'defaultChunkLength','n400Start','n400End', ...
     'posteriorRoiCentre','posteriorRoiRadius','plotNormFlag');
@@ -599,25 +616,49 @@ save(fullfile(resultsDir, 'wordCount_summary.mat'), ...
     'nAvailable', 'time');
 
 %% Plot posterior TRF weights for each dataset
-% Uses resultsDir, dataMainFolders and dataMainFoldersLabels
-% already defined by this analysis script.
 
-figure('Name','Posterior TRFs by dataset');
-layout = tiledlayout('flow','TileSpacing','compact');
-
-electrodeFig = figure('Name','Selected electrodes by dataset', ...
-    'Units','normalized','Position',[0.05,0.08,0.90,0.80]);
-electrodeLayout = tiledlayout(electrodeFig, ...
-    ceil(numel(dataMainFolders)/2),2,'TileSpacing','compact','Padding','compact');
-title(electrodeLayout,sprintf('Selected-electrode TRFs: %d-second chunks',defaultChunkLength));
-
-electrodeMapFig = figure('Name','Electrode locations matching TRF colours', ...
-    'Units','normalized','Position',[0.05,0.08,0.90,0.80]);
-electrodeMapLayout = tiledlayout(electrodeMapFig, ...
-    ceil(numel(dataMainFolders)/2),2,'TileSpacing','compact','Padding','compact');
-title(electrodeMapLayout,'Electrode colours match the corresponding TRF curves');
+datasetsPerFigure = 6;
 
 for d = 1:numel(dataMainFolders)
+
+    % Create new windows every six datasets.
+    tile = mod(d-1,datasetsPerFigure) + 1;
+
+    if tile == 1
+        page = ceil(d/datasetsPerFigure);
+
+        posteriorFig = figure( ...
+            'Name',sprintf('Posterior TRFs: page %d',page), ...
+            'Units','normalized','Position',[0.05,0.08,0.90,0.80]);
+
+        posteriorLayout = tiledlayout(posteriorFig,3,2, ...
+            'TileSpacing','compact','Padding','compact');
+
+        title(posteriorLayout,sprintf( ...
+            'Posterior TRFs: %d-second chunks',defaultChunkLength));
+
+        electrodeFig = figure( ...
+            'Name',sprintf('Selected-electrode TRFs: page %d',page), ...
+            'Units','normalized','Position',[0.05,0.08,0.90,0.80]);
+
+        electrodeLayout = tiledlayout(electrodeFig,3,2, ...
+            'TileSpacing','compact','Padding','compact');
+
+        title(electrodeLayout,sprintf( ...
+            'Selected-electrode TRFs: %d-second chunks',defaultChunkLength));
+
+        electrodeMapFig = figure( ...
+            'Name',sprintf('Electrode locations: page %d',page), ...
+            'Units','normalized','Position',[0.05,0.08,0.90,0.80]);
+
+        electrodeMapLayout = tiledlayout(electrodeMapFig,3,2, ...
+            'TileSpacing','compact','Padding','compact');
+
+        title(electrodeMapLayout, ...
+            'Electrode colours match the corresponding TRF curves');
+    end
+
+    % Reset storage for this dataset.
     curves = [];
     referenceT = [];
     electrodeSum = [];
@@ -625,7 +666,10 @@ for d = 1:numel(dataMainFolders)
     referenceRoiIdx = [];
     referenceChanlocs = [];
 
+    %% Load the available chunks
+
     for chunk = 1:nChunks
+
         filename = sprintf('trfOut_%dsChunk_%s%d.mat', ...
             defaultChunkLength,dataMainFolders{d},chunk);
         filepath = fullfile(resultsDir,filename);
@@ -635,48 +679,75 @@ for d = 1:numel(dataMainFolders)
         end
 
         S = load(filepath,'modelAll','chanlocs');
-        % Match the original overview model-weight normalisation.
+
+        % Spatial plots require electrode coordinates.
+        if ~isfield(S,'chanlocs') || ~isstruct(S.chanlocs) ...
+                || isempty(S.chanlocs) ...
+                || ~all(isfield(S.chanlocs,{'theta','radius'}))
+            continue
+        end
+
         model = mTRFmodelAvg(S.modelAll,plotNormFlag);
         lag = model.t(:);
         weights = reshape(model.w,numel(lag),[]);
-        roiIdx = selectScalpROI(S.chanlocs,size(weights,2), posteriorRoiCentre,posteriorRoiRadius);
+
+        if numel(S.chanlocs) ~= size(weights,2)
+            warning('Channel locations do not match model channels: %s',filename);
+            continue
+        end
+
+        roiIdx = selectScalpROI(S.chanlocs,size(weights,2), ...
+            posteriorRoiCentre,posteriorRoiRadius);
 
         electrodeLabels = strtrim(string({S.chanlocs.labels}));
+
         if isempty(referenceT)
             referenceT = lag;
             referenceElectrodeLabels = electrodeLabels;
             referenceRoiIdx = roiIdx;
             referenceChanlocs = S.chanlocs;
             electrodeSum = zeros(size(weights));
+
         elseif ~isequal(referenceT,lag) || ...
                 ~isequal(referenceElectrodeLabels,electrodeLabels) || ...
                 ~isequal(referenceRoiIdx,roiIdx)
             warning('Lag grid, channel order or ROI differs: skipping %s',filename);
             continue
         end
+
         electrodeSum = electrodeSum + weights;
 
-        % One regional time course per chunk.
+        % One curve per chunk: average across selected electrodes.
         curves(:,end+1) = mean(weights(:,roiIdx),2);
     end
 
-    ax = nexttile(layout);
-    hold(ax,'on');
+    %% Create this dataset's panels
+
+    ax = nexttile(posteriorLayout,tile);
+    electrodeAx = nexttile(electrodeLayout,tile);
+    mapAx = nexttile(electrodeMapLayout,tile);
 
     if isempty(curves)
         title(ax,dataMainFoldersLabels{d},'Interpreter','none');
-        electrodeAx = nexttile(electrodeLayout,d);
+        text(ax,0.5,0.5,'No spatial data available', ...
+            'Units','normalized','HorizontalAlignment','center');
+        axis(ax,'off');
+
         title(electrodeAx,dataMainFoldersLabels{d},'Interpreter','none');
         axis(electrodeAx,'off');
-        mapAx = nexttile(electrodeMapLayout,d);
+
         title(mapAx,dataMainFoldersLabels{d},'Interpreter','none');
         axis(mapAx,'off');
         continue
     end
 
-    % Grey: individual chunks. Blue: their average.
+    %% Posterior TRFs: grey = chunks, blue = average across chunks
+
+    hold(ax,'on');
+
     plot(ax,referenceT,curves, ...
         'Color',[0.8,0.8,0.8],'HandleVisibility','off');
+
     plot(ax,referenceT,mean(curves,2), ...
         'Color',[0,0.447,0.741],'LineWidth',2);
 
@@ -687,58 +758,84 @@ for d = 1:numel(dataMainFolders)
     title(ax,sprintf('%s (%d chunks)', ...
         dataMainFoldersLabels{d},size(curves,2)), ...
         'Interpreter','none');
+
     xlabel(ax,'Latency after word onset (ms)');
     ylabel(ax,'Signed posterior TRF weight');
     grid(ax,'on');
 
-    % One grid panel per series: a chunk-averaged curve per electrode.
+    %% Selected electrodes: one curve per electrode, averaged across chunks
+
     meanElectrodeWeights = electrodeSum / size(curves,2);
-    electrodeAx = nexttile(electrodeLayout,d);
+
     electrodeLines = plot(electrodeAx,referenceT, ...
         meanElectrodeWeights(:,referenceRoiIdx),'LineWidth',1.5);
+
     electrodeColours = lines(numel(referenceRoiIdx));
+
     if numel(referenceRoiIdx) > 7
         electrodeColours = turbo(numel(referenceRoiIdx));
     end
+
     for e = 1:numel(electrodeLines)
         electrodeLines(e).Color = electrodeColours(e,:);
     end
+
     xline(electrodeAx,300,'--','HandleVisibility','off');
     xline(electrodeAx,500,'--','HandleVisibility','off');
     yline(electrodeAx,0,'--','HandleVisibility','off');
+
     xlabel(electrodeAx,'Latency after word onset (ms)');
     ylabel(electrodeAx,'Signed TRF weight');
-    title(electrodeAx,sprintf('Selected electrodes: %s (mean of %d chunks)', ...
-        dataMainFoldersLabels{d},size(curves,2)),'Interpreter','none');
+
+    title(electrodeAx,sprintf('%s (mean of %d chunks)', ...
+        dataMainFoldersLabels{d},size(curves,2)), ...
+        'Interpreter','none');
+
     legend(electrodeAx,electrodeLines, ...
         referenceElectrodeLabels(referenceRoiIdx), ...
         'Interpreter','none','Location','bestoutside');
+
     grid(electrodeAx,'on');
 
-    % Location-only topoplot: marker colour identifies an electrode, not weight.
-    mapAx = nexttile(electrodeMapLayout,d);
+    %% Electrode locations with matching colours
+
+    for ch = 1:numel(referenceChanlocs)
+        referenceChanlocs(ch).theta = double(referenceChanlocs(ch).theta);
+        referenceChanlocs(ch).radius = double(referenceChanlocs(ch).radius);
+    end
+
     [~,locationXY] = selectScalpROI(referenceChanlocs, ...
         numel(referenceChanlocs),posteriorRoiCentre,posteriorRoiRadius);
+
     validLocations = all(isfinite(locationXY),2);
     locationRadii = sqrt(sum(locationXY(validLocations,:).^2,2));
     locationPlotRadius = max(0.5,min(1,max(locationRadii)*1.02));
+
     axes(mapAx);
-    topoplot([],referenceChanlocs,'style','blank','electrodes','on', ...
-        'plotrad',locationPlotRadius,'emarker',{'.',[0.65,0.65,0.65],5,1});
+    topoplot([],referenceChanlocs, ...
+        'style','blank','electrodes','on', ...
+        'plotrad',locationPlotRadius, ...
+        'emarker',{'.',[0.65,0.65,0.65],5,1});
+
     hold(mapAx,'on');
-    % topoplot plots [radius*sin(theta), radius*cos(theta)], scaled to 0.5.
+
     locationScale = 0.5/locationPlotRadius;
     locationMarkers = gobjects(numel(referenceRoiIdx),1);
+
     for e = 1:numel(referenceRoiIdx)
         ch = referenceRoiIdx(e);
         markerX = -locationXY(ch,1)*locationScale;
         markerY = locationXY(ch,2)*locationScale;
+
         locationMarkers(e) = plot3(mapAx,markerX,markerY,2.2,'o', ...
             'MarkerFaceColor',electrodeColours(e,:), ...
             'MarkerEdgeColor','k','MarkerSize',8);
     end
-    legend(mapAx,locationMarkers,referenceElectrodeLabels(referenceRoiIdx), ...
+
+    legend(mapAx,locationMarkers, ...
+        referenceElectrodeLabels(referenceRoiIdx), ...
         'Interpreter','none','Location','bestoutside');
+
     title(mapAx,dataMainFoldersLabels{d},'Interpreter','none');
 end
 
@@ -761,6 +858,11 @@ for d = 1:numel(dataMainFolders)
         end
 
         S = load(filepath,'modelAll','chanlocs');
+        if ~isfield(S,'chanlocs') || ~isstruct(S.chanlocs) ...
+                || isempty(S.chanlocs) ...
+                || ~all(isfield(S.chanlocs,{'theta','radius'}))
+            continue
+        end
         model = mTRFmodelAvg(S.modelAll,plotNormFlag);
 
         lag = model.t(:);
@@ -799,6 +901,11 @@ for d = 1:numel(dataMainFolders)
     axes(ax);
     % Highlight exactly the circle-selected electrodes used in the curves.
     roiIdx = selectScalpROI(mapChanlocs,numel(mapValues), posteriorRoiCentre,posteriorRoiRadius);
+
+    for ch = 1:numel(mapChanlocs)
+        mapChanlocs(ch).theta = double(mapChanlocs(ch).theta);
+        mapChanlocs(ch).radius = double(mapChanlocs(ch).radius);
+    end
     topoplot(mapValues,mapChanlocs, 'electrodes','on', 'emarker2',{roiIdx,'o','k',8,2});
     colorbar;
 

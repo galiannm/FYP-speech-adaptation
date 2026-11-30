@@ -255,9 +255,9 @@ for iiDataset = 1:length(dataMainFolders)
 
     nTrial = max(nStimTrials);
     if strcmp(feature,'envelope')
-        resultDir = fullfile(scriptFolder,'resultsTrials_envelope');
+        resultDir = fullfile(scriptFolder,'resultsTrials_envelope_singleTrial');
     elseif strcmp(feature,'wordOnset')
-        resultDir = fullfile(scriptFolder,'resultsTrials_wordOnset');
+        resultDir = fullfile(scriptFolder,'resultsTrials_wordOnset_singleTrial');
     else
         error('Unknown feature: %s',feature);
     end
@@ -369,7 +369,7 @@ for iiDataset = 1:length(dataMainFolders)
             
             % Fit TRF model with optimal regularisation parameter
             disp('Running mTRFtrain');
-            model = mTRFtrain(stimFeature.data,eeg.data,eeg.fs,dirTRF,tmin,tmax,lambdas(bestLambda),'verbose',0);
+            model = mTRFtrain(stimFeature.data(trialIdx),eeg.data(trialIdx),eeg.fs,dirTRF,tmin,tmax,lambdas(bestLambda),'verbose',0);
 
             if isempty(modelAll)
                 modelAll = model;

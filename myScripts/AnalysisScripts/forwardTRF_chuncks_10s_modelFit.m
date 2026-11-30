@@ -28,21 +28,22 @@ eeglab
 % featureName = "envelope"
 
 % ----Word Onset----
-% dataMainFolders = {'AliceSpeech/', 'FDSpeech_L1/', 'LalorNatSpeech/', 'childStoriesEEG_Sysoeva/', ...
-%     'cocktailAttSwitch/', 'cocktailAttSwitch/', 'fNIRS_podcast/', 'hyperscanningAmir_Listening/', ...
-%     'podcastListeningEEG/', 'ComedyShowEEG/', 'speechEmotionAdultEEG/', 'speechTrustEEG/'};
-% 
-% stimFeatureDataset = [2, 5, 4, 2, ...
-%                         3, 4, 3, 4, ...
-%                         3, 11, 3, 3];
+dataMainFolders = {'AliceSpeech/', 'FDSpeech_L1/', 'LalorNatSpeech/', 'childStoriesEEG_Sysoeva/', ...
+    'cocktailAttSwitch/', 'cocktailAttSwitch/', 'fNIRS_podcast/', 'hyperscanningAmir_Listening/', ...
+    'podcastListeningEEG/', 'ComedyShowEEG/', 'speechEmotionAdultEEG/', 'speechTrustEEG/'};
+
+stimFeatureDataset = [2, 5, 4, 2, ...
+                        3, 4, 3, 4, ...
+                        3, 11, 3, 3];
 
 % ----Word Onset (Supersubject)----
-dataMainFolders = {'LalorNatSpeech/', 'cocktailAttSwitch/', 'cocktailAttSwitch/', ...
-                        'podcastListeningEEG/', 'ComedyShowEEG/', 'speechEmotionAdultEEG/'};
-stimFeatureDataset = [4, 3, 4, ...
-                        3, 11, 3];
+% dataMainFolders = {'LalorNatSpeech/', 'cocktailAttSwitch/', 'cocktailAttSwitch/', ...
+%                         'podcastListeningEEG/', 'ComedyShowEEG/', 'speechEmotionAdultEEG/'};
+% stimFeatureDataset = [4, 3, 4, ...
+%                         3, 11, 3];
 
-superSub = true;
+superSub = false;
+combineConditions = false;
 
 featureName = "wordOnset";
 
@@ -54,6 +55,10 @@ if superSub
     resultDir = fullfile(scriptFolder, 'resultsChunks', 'superSubject', featureName);
 else
     resultDir = fullfile(scriptFolder, 'resultsChunks', featureName);
+end
+
+if combineConditions
+    resultDir = fullfile(resultDir,'combinedConditions');
 end
 
 if ~exist(resultDir, 'dir')
@@ -152,6 +157,9 @@ for iiDataset = 1:length(dataMainFolders)
         end
     end
     
+    if combineConditions
+        conditionValues = ones(1,nStimTrials);
+    end
     conditionValues = conditionValues(:)';
     
     % There must be exactly one condition label per trial
@@ -160,6 +168,10 @@ for iiDataset = 1:length(dataMainFolders)
             datasetName, numel(conditionValues), nStimTrials);
     end
     
+    % combine conditions
+    if combineConditions
+        conditionValues = ones(1,nStimTrials);
+    end
     stim.condIdxs = conditionValues;
 
     %% TRF Parameters and time windows
@@ -171,7 +183,7 @@ for iiDataset = 1:length(dataMainFolders)
 
     stimIdx = stimFeatureDataset(iiDataset);  % stim feature for the current dataset
 
-    chunkLength = 60;
+    chunkLength = 10;
     maxChunks = 20;
     
     conditionLabels = unique(stim.condIdxs, 'stable');
@@ -203,6 +215,9 @@ for iiDataset = 1:length(dataMainFolders)
 
                 eegFilename = fullfile(eegFolder, eegFilenames(sub).name);
                 load(eegFilename, 'eeg');
+
+                % make sure to use to the referecing we defined
+                eeg = cndReref(eeg, reRefType);
 
                 if ~singleDataStim
                     stimFilename = fullfile(dataCNDfolder, sprintf('dataStim%d.mat', subIdx));
@@ -238,6 +253,9 @@ for iiDataset = 1:length(dataMainFolders)
                     end
                 end
                 
+                if combineConditions
+                    conditionValues = ones(1,nStimTrials);
+                end
                 conditionValues = conditionValues(:)';
                 
                 % There must be exactly one condition label per trial
@@ -246,6 +264,10 @@ for iiDataset = 1:length(dataMainFolders)
                         datasetName, numel(conditionValues), nStimTrials);
                 end
                 
+                % combine conditions
+                if combineConditions
+                    conditionValues = ones(1,nStimTrials);
+                end
                 stim.condIdxs = conditionValues;
                 stimFeature = stim;
 

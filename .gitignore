@@ -67,3 +67,11 @@ slprj/
 /progressReports/
 /AI context and instructions.md
 /AGENTS.md
+
+# postdoc R scripts for reference
+jaimy-R-scripts/
+
+# Local Python environment and exported analysis results
+/.venv-analysis/
+/analysisExports/
+__pycache__/
