@@ -24,7 +24,7 @@ posteriorRoiRadius = 0.15;
 close all
 cmaxPred = 0.1;
 
-superSub = true;
+superSub = false;
 combineConditions = true;
 
 % Path to saved results
@@ -915,3 +915,19 @@ for d = 1:numel(dataMainFolders)
 end
 
 title(layout,sprintf('Mean signed TRF weights: 300–500 ms (%d-second chunks)',defaultChunkLength));
+
+%% Export word-onset chunks for R
+wordOnset.n400Peak = n400Peak;
+wordOnset.n400Mean = n400Val;
+wordOnset.correlation = pcorr_nonnorm;
+
+if superSub
+    subjectType = 'superSubject';
+else
+    subjectType = 'individual';
+end
+
+exportDir = fullfile(scriptFolder,'..','AnalysisScriptsR', ...
+    'data',subjectType);
+
+exportTrialMeasurements(exportDir,[],wordOnset,dataMainFoldersLabels);

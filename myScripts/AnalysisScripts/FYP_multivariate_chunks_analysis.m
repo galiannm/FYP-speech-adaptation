@@ -24,20 +24,26 @@ posteriorRoiRadius = 0.15;
 close all
 cmaxPred = 0.1;
 
-superSub = true;
+superSub = false;
 combineConditions = true;
+inputIdx = 2; % 1 = env ; 2 = wo
 
 % Path to saved results
 scriptFolder = fileparts(mfilename('fullpath'));
 addpath(scriptFolder); % Shared coordinate-based ROI selector
 
-if superSub 
-    resultsDir = fullfile(scriptFolder, 'resultsChunks', 'superSubject', 'wordOnset', 'combinedConditions');
-elseif combineConditions
-    resultsDir = fullfile(scriptFolder, 'resultsChunks', 'wordOnset', 'combinedConditions');
+if superSub
+    resultsDir = fullfile(scriptFolder,'resultsChunks', ...
+        'superSubject','multivariate');
 else
-    resultsDir = fullfile(scriptFolder, 'resultsChunks', 'wordOnset');
+    resultsDir = fullfile(scriptFolder,'resultsChunks','multivariate');
 end
+
+if combineConditions
+    resultsDir = fullfile(resultsDir,'combinedConditions');
+end
+
+resultsDir = fullfile(resultsDir,'avg_matchedComparison');
 
 % Dataset names matching the saved results
 % Discover datasets automatically because word-onset feature indices
@@ -81,6 +87,8 @@ n400PeakRaw = nan(nDatasets,nChunks);
 
 predcorr = nan(nDatasets,nChunks);
 pcorr_nonnorm = nan(nDatasets,nChunks);
+pcorr_envelope = nan(nDatasets,nChunks);
+deltaCorr = nan(nDatasets,nChunks);
 
 pcorr_posterior = nan(nDatasets,nChunks);
 
@@ -107,7 +115,7 @@ for iiDataset = 1:length(dataMainFolders)
         end
 
         S = load(filepath, ...
-            'chanlocs','modelAll','rAllElec', ...
+            'chanlocs','modelAll','rAllElec','rEnvelopeAllElec', ...
             'bandpassFilterRange','downFs','reRefType', ...
             'dataMainFolder','nSubs','stimIdx', ...
             'tmin','tmax','lambdas');
@@ -157,7 +165,11 @@ for iiDataset = 1:length(dataMainFolders)
         end
 
         avgModel = mTRFmodelAvg(modelAll,plotNormFlag);
-        avgModel.w = squeeze(avgModel.w);
+
+        assert(size(avgModel.w,1) == 2, ...
+            'Expected envelope + word-onset model: %s',filename);
+
+        avgModel.w = reshape(avgModel.w(inputIdx,:,:),numel(avgModel.t),[]);
 
         t = avgModel.t(:);
         w = avgModel.w;
@@ -212,6 +224,12 @@ for iiDataset = 1:length(dataMainFolders)
         %% Prediction correlation (full scalp)
         if ~isempty(rAllElec)
             pcorr_nonnorm(iiDataset,ii) = mean(rAllElec(:),'omitnan');
+            assert(isfield(S,'rEnvelopeAllElec') && ...
+                isequal(size(S.rEnvelopeAllElec),size(rAllElec)), ...
+                'Missing or unmatched envelope baseline: %s',filename);
+            pcorr_envelope(iiDataset,ii) = mean(S.rEnvelopeAllElec(:),'omitnan');
+            pairedDifference = rAllElec - S.rEnvelopeAllElec;
+            deltaCorr(iiDataset,ii) = mean(pairedDifference(:),'omitnan');
 
             validCorr = rAllElec(isfinite(rAllElec));
 
@@ -349,13 +367,14 @@ subplot(1,2,2)
 legend('show','Location','best')
 
 % Save calculated results
-save(fullfile(resultsDir,'wordOnset_timeAnalysis_summary.mat'), ...
+save(fullfile(resultsDir,'multivariate_timeAnalysis_summary.mat'), ...
     'dataMainFolders','dataMainFoldersLabels', ...
     'n400Val','n400ValRaw', ...
     'n400Peak','n400PeakRaw', ...
-    'predcorr','pcorr_nonnorm','dataLen', ...
+    'pcorr_posterior', 'predcorr','pcorr_nonnorm','dataLen', ...
+    'pcorr_envelope','deltaCorr', ...
     'defaultChunkLength','n400Start','n400End', ...
-    'posteriorRoiCentre','posteriorRoiRadius','plotNormFlag');
+    'posteriorRoiCentre','posteriorRoiRadius','plotNormFlag', 'inputIdx');
 
 fprintf('\nAnalysis completed.\n');
 
@@ -363,14 +382,32 @@ for iiDataset = 1:nDatasets
     fprintf('%s: %d chunks\n', dataMainFoldersLabels{iiDataset}, dataLen(iiDataset));
 end
 
+%% Envelope-only versus envelope + word onset
+% Descriptive CV comparison, averaged across the same subjects/electrodes.
+% Positive delta r means the joint model predicted better in these folds.
+comparisonTime = ((1:nChunks)-0.5)*defaultChunkLength;
+figure('Name','Added prediction from word onset');
+tiledlayout(2,1);
+nexttile;
+plot(comparisonTime,mean(pcorr_envelope,1,'omitnan'),'-o');
+hold on;
+plot(comparisonTime,mean(pcorr_nonnorm,1,'omitnan'),'-o');
+legend('Envelope only','Envelope + word onset','Location','best');
+xlabel('Time (s)');
+ylabel('Mean prediction correlation (r)');
+grid on;
+nexttile;
+plot(comparisonTime,deltaCorr','-o');
+yline(0,'k--','HandleVisibility','off');
+legend(dataMainFoldersLabels,'Interpreter','none','Location','bestoutside');
+xlabel('Time (s)');
+ylabel('Joint r - envelope r');
+grid on;
+
 %% Average N400 across datasets
 
-% Plot the available recording span; contributors can differ at each chunk.
-if superSub
-    nPlotChunks = max(dataLen);
-else
-    nPlotChunks = 9; 
-end
+assert(any(dataLen > 0),'No valid multivariate results analysed.');
+nPlotChunks = max(dataLen);
 
 time = (0:nPlotChunks-1)*defaultChunkLength + defaultChunkLength/2;
 
@@ -476,7 +513,7 @@ else
 
     xlabel('Time (s)');
     ylabel('Mean prediction correlation (r)');
-    title('Word-onset prediction correlation: available series per chunk');
+    title('Envelope + word-onset prediction correlation');
 
     grid on;
 
@@ -518,7 +555,7 @@ else
 
     xlabel('Time (s)');
     ylabel('Mean prediction correlation (r)');
-    title('Posterior prediction correlation: available series per chunk');
+    title('Envelope + word-onset prediction: posterior electrodes');
 
     grid on;
 
@@ -543,10 +580,11 @@ yticks(0:nDatasets);
 grid on;
 fprintf('Contributor counts (rows: mean, peak, full-scalp r, posterior r):\n');
 disp(contributorCounts);
-save(fullfile(resultsDir,'wordOnset_aggregate_summary.mat'), ...
+save(fullfile(resultsDir,'multivariate_aggregate_summary.mat'), ...
     'time','contributorCounts','dataMainFoldersLabels', ...
     'n400Data','peakData','corrData','corrDataPosterior', ...
-    'validDatasets','validPeakDatasets','posteriorRoiCentre','posteriorRoiRadius','plotNormFlag');
+    'validDatasets','validPeakDatasets','posteriorRoiCentre',...
+    'posteriorRoiRadius','plotNormFlag', 'inputIdx');
 
 %% Average word count across datasets
 
@@ -689,7 +727,10 @@ for d = 1:numel(dataMainFolders)
 
         model = mTRFmodelAvg(S.modelAll,plotNormFlag);
         lag = model.t(:);
-        weights = reshape(model.w,numel(lag),[]);
+        assert(size(model.w,1) == 2, ...
+            'Expected envelope + word-onset model: %s',filename);
+
+        weights = reshape(model.w(inputIdx,:,:),numel(lag),[]);
 
         if numel(S.chanlocs) ~= size(weights,2)
             warning('Channel locations do not match model channels: %s',filename);
@@ -866,7 +907,7 @@ for d = 1:numel(dataMainFolders)
         model = mTRFmodelAvg(S.modelAll,plotNormFlag);
 
         lag = model.t(:);
-        weights = reshape(model.w,numel(lag),[]);
+        weights = reshape(model.w(inputIdx,:,:),numel(lag),[]);
         window = lag >= 300 & lag <= 500;
         labels = strtrim(string({S.chanlocs.labels}));
 

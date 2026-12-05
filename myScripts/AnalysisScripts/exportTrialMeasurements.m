@@ -1,75 +1,55 @@
-function exportDir = exportTrialMeasurements(exportRoot,measurements,beforeZ,labels,dataLen,metadata)
-%EXPORTTRIALMEASUREMENTS Wide CSVs: condition rows, trial1..N columns.
-% Export all configured conditions; NaN cells represent missing measurements.
-% No re-normalisation, model fitting, plot limits or statistical tests here.
+function exportTrialMeasurements(exportDir,envelope,wordOnset,labels)
 
-fields = {'n1Maximum','p2Maximum','n1Mean','p2Mean','correlation'};
-shape = size(measurements.correlation);
-assert(shape(1) == numel(labels) && shape(1) == numel(dataLen), ...
-    'One label and trial count are required per condition.');
+    if ~isfolder(exportDir), mkdir(exportDir); end
 
-assert(numel(unique(string(labels))) == numel(labels),'Condition labels must be unique.');
-assert(all(dataLen >= 0 & dataLen <= shape(2) & dataLen == fix(dataLen)), ...
-    'Processed trial counts must be valid integer column counts.');
+    %% Envelope trial measurements
+    if ~isempty(envelope)
+        folder = fullfile(exportDir,'envelope');
+        if ~isfolder(folder), mkdir(folder); end
 
-for k = 1:numel(fields)
-    assert(isequal(size(measurements.(fields{k})),shape),'Measurement dimensions differ.');
-end
-
-included = dataLen(:) > 0;
-assert(any(included),'No processed conditions to export.');
-
-% Unique folders preserve previous exports and their provenance.
-if ~isfolder(exportRoot), mkdir(exportRoot); end
-exportDir = tempname(exportRoot);
-[~,uniqueSuffix] = fileparts(exportDir);
-exportDir = fullfile(exportRoot,[char(datetime('now','Format','yyyyMMdd_HHmmss')),'_',uniqueSuffix]);
-mkdir(exportDir);
-
-trialNames = cellstr(compose('trial%d',1:shape(2)));
-variants = {'maximum','mean'};
-fieldSets = {{'n1Maximum','p2Maximum'},{'n1Mean','p2Mean'}};
-fileNames = {'N1trials.csv','P2trials.csv','predcorrtrials.csv'};
-
-for variant = 1:2
-    folder = fullfile(exportDir,variants{variant});
-    mkdir(folder);
-    rawFolder = fullfile(folder,'before_zscore');
-    mkdir(rawFolder);
-    variantFields = [fieldSets{variant},{'correlation'}];
-    for metric = 1:3
-        values = measurements.(variantFields{metric});
-        writeMeasurements(values,fullfile(folder,fileNames{metric}));
-        if metric < 3
-            rawValues = beforeZ.(variantFields{metric});
-            assert(isequal(size(rawValues),shape),'Before-z-score dimensions differ.');
-            writeMeasurements(rawValues,fullfile(rawFolder,fileNames{metric}));
-        end
+        writeCsv(envelope.n1Maximum,labels,fullfile(folder,'N1maximum.csv'));
+        writeCsv(envelope.p2Maximum,labels,fullfile(folder,'P2maximum.csv'));
+        writeCsv(envelope.n1Mean,labels,fullfile(folder,'N1mean.csv'));
+        writeCsv(envelope.p2Mean,labels,fullfile(folder,'P2mean.csv'));
+        writeCsv(envelope.correlation,labels,fullfile(folder,'prediction_corr.csv'));
     end
-end
 
-counts = table(string(labels(:)),dataLen(:),included, 'VariableNames',{'condition','analysed_trials','included'});
+    %% Envelope chunk measurements
+    scriptFolder = fileparts(mfilename('fullpath'));
+    projectRoot = fileparts(fileparts(scriptFolder));
 
-writetable(counts,fullfile(exportDir,'condition_counts.csv'));
+    S = load(fullfile(projectRoot,'chuncksAnalysis', ...
+        'resultsChunks','timeAnalysis_summary.mat'));
 
-metadata.commonTrialCount = min(dataLen(included));
-metadata.conditionCount = sum(included);
-metadata.exportedAt = char(datetime('now','TimeZone','Europe/Dublin','Format','yyyy-MM-dd HH:mm:ss Z'));
-metadata.missingValues = 'NaN CSV cells; conditions with zero analysed trials are retained for transparency';
-metadata.units = 'GFP tables are z-scored; before_zscore tables retain fitted-weight GFP scale; correlation is a scaled score, not raw Pearson r';
+    folder = fullfile(exportDir,'envelope_chunks');
+    if ~isfolder(folder), mkdir(folder); end
 
-fid = fopen(fullfile(exportDir,'metadata.json'),'w');
-assert(fid ~= -1,'Unable to write export metadata.');
-cleanup = onCleanup(@() fclose(fid));
-fprintf(fid,'%s\n',jsonencode(metadata,'PrettyPrint',true));
+    chunkLabels = S.dataMainFoldersLabels;
 
-    function writeMeasurements(values,filename)
-        for row = 1:shape(1)
-            values(row,dataLen(row)+1:end) = NaN;
-        end
-        values(~isfinite(values)) = NaN;
-        output = [table(string(labels(:)),'VariableNames',{'condition'}), ...
-            array2table(values,'VariableNames',trialNames)];
-        writetable(output,filename);
+    writeCsv(S.n1Val,chunkLabels,fullfile(folder,'N1mean.csv'));
+    writeCsv(S.p2Val,chunkLabels,fullfile(folder,'P2maximum.csv'));
+    writeCsv(S.pcorr_nonnorm,chunkLabels, ...
+        fullfile(folder,'prediction_corr.csv'));
+
+    %% Word-onset chunk measurements
+    if ~isempty(wordOnset)
+        folder = fullfile(exportDir,'wordOnset');
+        if ~isfolder(folder), mkdir(folder); end
+
+        writeCsv(wordOnset.n400Peak,labels,fullfile(folder,'peakn400.csv'));
+        writeCsv(wordOnset.n400Mean,labels,fullfile(folder,'meann400.csv'));
+        writeCsv(wordOnset.correlation,labels,fullfile(folder,'prediction_corr.csv'));
     end
+
+end % Ends exportTrialMeasurements
+
+function writeCsv(values,labels,filename)
+
+    columns = cellstr(compose('position%d',1:size(values,2)));
+
+    output = [table(string(labels(:)),'VariableNames',{'condition'}), ...
+        array2table(values,'VariableNames',columns)];
+
+    writetable(output,filename);
+
 end

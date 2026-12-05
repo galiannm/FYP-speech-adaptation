@@ -17,6 +17,7 @@ dataMainFolders = {'AAD_KULeuven/', 'AliceSpeech/', 'diliBach/', 'FDSpeech_L1/',
     'cocktailAttSwitch/', 'fNIRS_podcast/', 'musicImagery/', 'polyphonicBach/', 'spectrotemporalModulationsIgnacio/', ...
     'hyperscanningAmir_Listening/', 'podcastListeningEEG/', 'ComedyShowEEG/', 'speechEmotionAdultEEG/', 'speechTrustEEG/', ...
     'sungSpeechCantisani_melody', 'sungSpeechCantisani_song'};
+    
 stimFeatureDataset = [1, 1, 1, 1, ...
                         1, 1, 1, 1, 1, ...
                         2, 1, 1, 3, 1, ...
@@ -123,3 +124,16 @@ save(outputFile,'n1ValMax','p2ValMax','n1ValMean','p2ValMean', ...
     'predcorr','pcorr_nonnorm','dataLen','dataMainFoldersLabels', ...
     'dataMainFolders','stimFeatureDataset','feature','nTrials','plotNormFlag');
 fprintf('Measurements saved to %s\n',outputFile);
+
+
+
+%% Export envelope trials for R
+envelope.n1Maximum = n1ValMax;
+envelope.p2Maximum = p2ValMax;
+envelope.n1Mean = n1ValMean;
+envelope.p2Mean = p2ValMean;
+envelope.correlation = pcorr_nonnorm;
+
+exportDir = fullfile(scriptFolder,'..','AnalysisScriptsR','data');
+
+exportTrialMeasurements(exportDir,envelope,[],dataMainFoldersLabels);

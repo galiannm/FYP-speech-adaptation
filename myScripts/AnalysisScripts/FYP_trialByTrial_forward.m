@@ -105,7 +105,18 @@ for iiDataset = 1:length(dataMainFolders)
         % Loading EEG data
         eegFilename = [eegPreFolder,eegFilenames(sub).name];
         disp(['Loading EEG data: ',eegFilenames(sub).name])
-        load(eegFilename,'eeg')
+        load(eegFilename, 'eeg');
+                
+        if isfield(eeg, 'reRef')
+            eeg = rmfield(eeg, 'reRef');
+        end
+
+        for tr = 1:numel(eeg.data)
+            eeg.data{tr} = double(eeg.data{tr});
+        end
+
+        % make sure to use to the referecing we defined
+        eeg = cndReref(eeg, reRefType);
         
         eeg = cndNewOp(eeg,'Load'); % Saving the processing pipeline in the eeg struct
         

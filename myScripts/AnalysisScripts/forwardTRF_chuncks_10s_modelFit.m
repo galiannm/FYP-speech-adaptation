@@ -28,12 +28,13 @@ eeglab
 % featureName = "envelope"
 
 % ----Word Onset----
+% TODO -> include the FDSpeech_L2 / maybe also Giorgio's dataset
 dataMainFolders = {'AliceSpeech/', 'FDSpeech_L1/', 'LalorNatSpeech/', 'childStoriesEEG_Sysoeva/', ...
-    'cocktailAttSwitch/', 'cocktailAttSwitch/', 'fNIRS_podcast/', 'hyperscanningAmir_Listening/', ...
+    'cocktailAttSwitch/', 'cocktailAttSwitch/', 'hyperscanningAmir_Listening/', ...
     'podcastListeningEEG/', 'ComedyShowEEG/', 'speechEmotionAdultEEG/', 'speechTrustEEG/'};
 
 stimFeatureDataset = [2, 5, 4, 2, ...
-                        3, 4, 3, 4, ...
+                        3, 4, 4, ...
                         3, 11, 3, 3];
 
 % ----Word Onset (Supersubject)----
@@ -215,6 +216,14 @@ for iiDataset = 1:length(dataMainFolders)
 
                 eegFilename = fullfile(eegFolder, eegFilenames(sub).name);
                 load(eegFilename, 'eeg');
+                
+                if isfield(eeg, 'reRef')
+                    eeg = rmfield(eeg, 'reRef');
+                end
+
+                for tr = 1:numel(eeg.data)
+                    eeg.data{tr} = double(eeg.data{tr});
+                end
 
                 % make sure to use to the referecing we defined
                 eeg = cndReref(eeg, reRefType);

@@ -56,6 +56,8 @@ if combineConditions
     resultDir = fullfile(resultDir,'combinedConditions');
 end
 
+resultDir = fullfile(resultDir,'avg_matchedComparison');
+
 if ~exist(resultDir, 'dir')
     mkdir(resultDir);
 end
@@ -197,6 +199,12 @@ for iiDataset = 1:length(dataMainFolders)
             rAllElec = []; % prediction correlation for each electrode and subject
             modelAll = struct([]); % TRF model fitted for each subject
             bestLambdas = [];
+            rEnvelopeAll = [];
+            rEnvelopeAllElec = [];
+            bestLambdasEnvelope = [];
+            referenceResidualAll = [];
+            previousReferences = {};
+            selectedTrialIdxAll = {};
             includedSubjectIdx = []; % Ids for subject successfully included
             chanlocs = [];
 
@@ -215,8 +223,46 @@ for iiDataset = 1:length(dataMainFolders)
                 eegFilename = fullfile(eegFolder, eegFilenames(sub).name);
                 load(eegFilename, 'eeg');
 
-                % make sure to use to the referecing we defined
-                eeg = cndReref(eeg, reRefType);
+                % Apply Avg even when the source already records another reference.
+                previousReference = [];
+                if isfield(eeg,'reRef')
+                    previousReference = eeg.reRef;
+                    eeg = rmfield(eeg,'reRef');
+                end
+                for tr = 1:numel(eeg.data)
+                    eeg.data{tr} = double(eeg.data{tr});
+                end
+                % making sure every dataset is referenced to the same
+                % eeg = cndReref(eeg,reRefType);
+                if isfield(eeg,'reRef')
+                    eeg = rmfield(eeg,'reRef');
+                end
+
+                eeg = cndReref(eeg,reRefType);
+
+                % Check every trial.
+                for tr = 1:numel(eeg.data)
+                    X = double(eeg.data{tr});
+                    scale = max(sqrt(mean(X(:).^2)),eps);
+
+                    assert(max(abs(mean(X,2))) / scale < 1e-6, ...
+                        '%s referencing failed for trial %d.', reRefType, tr);
+                end
+
+                % Verify every trial numerically, relative to its signal scale.
+                referenceResidual = 0;
+                for tr = 1:numel(eeg.data)
+                    X = eeg.data{tr};
+                    assert(~isempty(X) && all(isfinite(X(:))), ...
+                        'Empty or non-finite EEG: subject %d, trial %d.',subIdx,tr);
+                    signalScale = max(sqrt(mean(X(:).^2)),eps);
+                    residual = max(abs(mean(X,2))) / signalScale;
+                    assert(residual < 1e-6, ...
+                        'Average-reference check failed: subject %d, trial %d.',subIdx,tr);
+                    referenceResidual = max(referenceResidual,residual);
+                end
+                fprintf('Verified Avg reference: maximum relative residual %.3g\n', ...
+                    referenceResidual);
 
                 if ~singleDataStim
                     stimFilename = fullfile(dataCNDfolder, sprintf('dataStim%d.mat', subIdx));
@@ -372,6 +418,8 @@ for iiDataset = 1:length(dataMainFolders)
                     continue
                 end
                 
+                selectedTrialIdx = find(trials2keep);
+
                 % Extract the selected, sufficiently long trials
                 stimFeature.data = cellfun(@(x) x(sampStart:sampEnd,:), ...
                     stimFeature.data(trials2keep), 'UniformOutput', false); 
@@ -400,6 +448,23 @@ for iiDataset = 1:length(dataMainFolders)
                     warning('Skipping subject %d: invalid cross-validation correlation', subIdx);
                     continue
                 end
+                %% Envelope-only baseline on exactly the same trial folds
+                % Default mTRFcrossval leaves out each cell/trial in turn.
+                % Keep the envelope scaling from the joint input unchanged.
+                envelopeData = cellfun(@(x) x(:,1),stimFeature.data, ...
+                    'UniformOutput',false);
+                statsEnvelope = mTRFcrossval( ...
+                    envelopeData,eeg.data,eeg.fs,dirTRF,tmin,tmax,lambdas, ...
+                    'verbose',0);
+                assert(isequal(size(stats.r),size(statsEnvelope.r)), ...
+                    'Joint and envelope CV fold dimensions differ.');
+                [maxREnvelope,bestLambdaEnvelope] = max( ...
+                    squeeze(mean(mean(statsEnvelope.r,1),3)));
+                if ~isfinite(maxREnvelope)
+                    warning('Skipping subject %d: invalid envelope CV correlation',subIdx);
+                    continue
+                end
+
                 disp(['r = ',num2str(maxR)])
 
                 rAll(end+1) = maxR;
@@ -437,6 +502,16 @@ for iiDataset = 1:length(dataMainFolders)
                     modelAll(end+1) = model;
                 end
 
+                rEnvelopeAll(end+1) = maxREnvelope;
+                rEnvelopeAllElec(:,end+1) = squeeze( ...
+                    mean(statsEnvelope.r(:,bestLambdaEnvelope,:),1));
+                bestLambdasEnvelope(end+1) = lambdas(bestLambdaEnvelope);
+                referenceResidualAll(end+1) = referenceResidual;
+                previousReferences{end+1} = previousReference;
+                selectedTrialIdxAll{end+1} = selectedTrialIdx;
+                fprintf('Joint r = %.5f | envelope r = %.5f | difference = %.5f\n', ...
+                    maxR,maxREnvelope,maxR-maxREnvelope);
+
                 includedSubjectIdx(end+1) = subIdx;
                 disp(['Mean r = ',num2str(mean(rAll))])
                 
@@ -465,9 +540,14 @@ for iiDataset = 1:length(dataMainFolders)
                 selectedCondition, envIdx, woIdx, ii);
             
             featureNames = {'Env', 'Wo'};
+            deltaRAllElec = rAllElec - rEnvelopeAllElec;
+            comparisonMethod = 'Matched leave-one-trial-out CV; lambda selected separately per model';
 
             save(fullfile(resultDir, filename), ...
                 'chanlocs', 'modelAll', 'rAll', 'rAllElec', ...
+                'rEnvelopeAll','rEnvelopeAllElec','deltaRAllElec', ...
+                'bestLambdasEnvelope','comparisonMethod','selectedTrialIdxAll', ...
+                'referenceResidualAll','previousReferences', ...
                 'bandpassFilterRange', 'downFs', 'reRefType', ...
                 'dataMainFolder', 'nSubs', 'stimIdx', ...
                 'envIdx', 'woIdx', 'featureNames', ...

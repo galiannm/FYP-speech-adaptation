@@ -75,3 +75,9 @@ jaimy-R-scripts/
 /.venv-analysis/
 /analysisExports/
 __pycache__/
+
+# R scripts
+/myScripts/AnalysisScriptsR/data/
+/myScripts/AnalysisScriptsR/figures/
+/1-8Hz.zip
+/Rplots.pdf
